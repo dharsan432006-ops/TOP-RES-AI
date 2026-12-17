@@ -15,24 +15,19 @@ import {
 } from "react-router-dom";
 import {
   LogOut,
-  UserCircle,
   Upload,
   Trash2,
   LayoutGrid,
-  List,
   Zap,
   BrainCircuit,
   Mail,
   Sparkles,
-  Plus,
   Eye,
   X,
   Download,
   FileText,
   Star,
   Target,
-  ZapIcon,
-  TrendingDown,
   BarChart3,
   Table as TableIcon,
   Mic,
@@ -40,18 +35,13 @@ import {
   Fingerprint,
   ShieldCheck,
   AlertTriangle,
-  Code,
-  Rocket,
-  BookOpen,
-  Layers,
   CheckCircle2,
-  MessageSquare,
   Send,
+  Loader2,
   Cpu,
   Terminal,
   Play,
   Search,
-  TrendingUp,
 } from "lucide-react";
 
 import { DEFAULT_JD } from "./constants.tsx";
@@ -68,7 +58,6 @@ import {
   Button,
   ProgressBar,
   Badge,
-  LoadingSpinner,
   ErrorBanner,
   RankingChart,
   RankingTable,
@@ -362,10 +351,10 @@ const NeuralAssistant: React.FC<{
               placeholder="Inject command node..."
               className="w-full h-18 bg-gray-50 border border-gray-100 rounded-[32px] pl-8 pr-20 text-sm font-bold outline-none focus:bg-white focus:border-indigo-500 focus:ring-4 focus:ring-indigo-50 transition-all shadow-inner"
             />
-            <button
-              onClick={handleSend}
-              className="absolute right-3 top-3 w-12 h-12 bg-indigo-600 text-white rounded-2xl flex items-center justify-center hover:bg-indigo-700 transition-all shadow-lg active:scale-90"
-            >
+              <button
+                onClick={() => handleSend()}
+                className="absolute right-3 top-3 w-12 h-12 bg-indigo-600 text-white rounded-2xl flex items-center justify-center hover:bg-indigo-700 transition-all shadow-lg active:scale-90"
+              >
               <Send className="w-5 h-5" />
             </button>
           </div>
@@ -725,6 +714,7 @@ const HRGateway: React.FC = () => {
   const [isAnalyzing, setIsAnalyzing] = useState<string | null>(null);
   const [batchRanking, setBatchRanking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const [emailDraft, setEmailDraft] = useState<{
     id: string;
     content: string;
@@ -744,6 +734,8 @@ const HRGateway: React.FC = () => {
     SimilarityAnalysis[]
   >([]);
   const [isAuditing, setIsAuditing] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
   const [similarityThreshold, setSimilarityThreshold] = useState<number>(70);
 
   const navigate = useNavigate();
@@ -751,6 +743,12 @@ const HRGateway: React.FC = () => {
   useEffect(() => {
     storage.saveJD(jd);
   }, [jd]);
+
+  useEffect(() => {
+    if (!uploadSuccess) return;
+    const t = setTimeout(() => setUploadSuccess(null), 5000);
+    return () => clearTimeout(t);
+  }, [uploadSuccess]);
 
   const currentPreviewResume = useMemo(() => {
     return resumes.find((r) => r.id === previewResumeId) || null;
@@ -799,12 +797,11 @@ const HRGateway: React.FC = () => {
               const updated = prev.map((r) =>
                 r.id === t.id
                   ? {
-                    ...r,
-                    analysis: {
-                      ...(r.analysis || {}),
-                      interviewQuestions: q,
-                    },
-                  }
+                      ...r,
+                      analysis: r.analysis
+                        ? { ...r.analysis, interviewQuestions: q }
+                        : undefined,
+                    }
                   : r,
               );
               storage.saveResumes(updated);
@@ -949,11 +946,14 @@ const HRGateway: React.FC = () => {
     if (resumes.length === 0) return;
     setBatchRanking(true);
     setError(null);
-    for (const resume of resumes) {
+    for (let i = 0; i < resumes.length; i++) {
+      const resume = resumes[i];
+      setBatchProgress({ current: i + 1, total: resumes.length });
       const result = await startAnalysis(resume);
       if (!result) break;
       await new Promise((r) => setTimeout(r, 1500));
     }
+    setBatchProgress(null);
     setBatchRanking(false);
   };
 
@@ -982,6 +982,8 @@ const HRGateway: React.FC = () => {
   const handleFileUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    setIsUploading(true);
+    setError(null);
 
     const readText = (file: File) =>
       new Promise<string>((resolve, reject) => {
@@ -1025,10 +1027,14 @@ const HRGateway: React.FC = () => {
         storage.saveResumes(updated);
         return updated;
       });
+      setUploadSuccess(reads.map((r) => r.fileName).join(", "));
+      setError(null);
     } catch (err) {
       console.error("Failed reading uploaded files", err);
+      setUploadSuccess(null);
       setError("Failed to read uploaded files. Check console for details.");
     } finally {
+      setIsUploading(false);
       // clear input value so same file can be re-uploaded if needed
       (e.target as HTMLInputElement).value = "";
     }
@@ -1070,7 +1076,9 @@ const HRGateway: React.FC = () => {
         label={
           isAuditing
             ? "Syncing Neural Audit Matrix..."
-            : "Processing Multi-Stage Pipeline..."
+            : batchProgress
+              ? `Analysing node ${batchProgress.current} of ${batchProgress.total}…`
+              : "Processing Multi-Stage Pipeline…"
         }
       />
 
@@ -1178,9 +1186,19 @@ const HRGateway: React.FC = () => {
               />
               <label
                 htmlFor="hr-up"
-                className="w-full py-5 bg-white text-indigo-600 rounded-2xl flex items-center justify-center font-black uppercase tracking-[0.2em] text-[10px] cursor-pointer hover:brightness-110 active:scale-95 transition-all relative z-10 shadow-lg"
+                className="w-full py-5 bg-white text-indigo-600 rounded-2xl flex items-center justify-center font-black uppercase tracking-[0.2em] text-[10px] cursor-pointer hover:brightness-110 active:scale-95 transition-all relative z-10 shadow-lg disabled:opacity-50 disabled:pointer-events-none"
               >
-                Upload Resume
+                {isUploading ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin mr-2" />
+                    Ingesting nodes…
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4 mr-2" />
+                    Upload Resume
+                  </>
+                )}
               </label>
             </div>
           </Card>
@@ -1199,6 +1217,28 @@ const HRGateway: React.FC = () => {
         <main className="lg:col-span-8 space-y-12 lg:space-y-16">
           {error && (
             <ErrorBanner message={error} onRetry={() => setError(null)} />
+          )}
+
+          {uploadSuccess && (
+            <div className="bg-emerald-50 border border-emerald-100 rounded-[32px] p-6 space-y-4 animate-fade-in">
+              <div className="flex items-start gap-4">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-emerald-900">
+                    Uploaded successfully
+                  </p>
+                  <p className="text-[10px] text-emerald-700 font-medium mt-1">
+                    {uploadSuccess}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setUploadSuccess(null)}
+                className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest hover:text-emerald-800 transition-colors border-b border-transparent hover:border-emerald-600 pb-1"
+              >
+                Dismiss
+              </button>
+            </div>
           )}
 
           {viewMode === "ranking" && similarityReports.length > 0 && (
@@ -1240,9 +1280,9 @@ const HRGateway: React.FC = () => {
                       <p className="text-[10px] font-bold text-amber-600 uppercase tracking-widest mt-2">
                         Risk Level:{" "}
                         <span
-                          className={`${similarityReports[0]?.risk_level === "high"
+                          className={`${similarityReports[0]?.risk_level === "High"
                             ? "text-rose-600"
-                            : similarityReports[0]?.risk_level === "medium"
+                            : similarityReports[0]?.risk_level === "Medium"
                               ? "text-orange-600"
                               : "text-emerald-600"
                             }`}
@@ -1535,21 +1575,36 @@ const HRGateway: React.FC = () => {
 
                   {emailDraft?.id === r.id && (
                     <div
-                      className="mt-14 p-12 bg-indigo-50/50 rounded-[64px] border border-indigo-100 animate-fade-in shadow-inner"
+                      className="mt-14 p-12 bg-indigo-50/50 border border-indigo-100 rounded-[64px] animate-fade-in shadow-inner"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="flex items-center justify-between mb-8">
-                        <h5 className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.4em] flex items-center gap-4">
-                          <Mail className="w-5 h-5" /> Outreach Matrix Result
-                        </h5>
-                        <button
-                          onClick={() => setEmailDraft(null)}
-                          className="text-xs font-black text-indigo-300 hover:text-indigo-600 uppercase tracking-widest border-b border-transparent hover:border-indigo-600 pb-1 transition-all"
-                        >
-                          Close Draft
-                        </button>
+                      <div className="flex items-center justify-between mb-6">
+                        <div className="flex items-center gap-4">
+                          <Mail className="w-5 h-5 text-indigo-400" />
+                          <h5 className="text-[11px] font-black text-indigo-400 uppercase tracking-[0.4em]">
+                            Outreach Matrix Result
+                          </h5>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => {
+                              navigator.clipboard.writeText(emailDraft.content);
+                              setEmailDraft(null);
+                            }}
+                            className="text-[10px] font-black text-indigo-600 uppercase tracking-widest hover:text-indigo-800 transition-colors border-b border-transparent hover:border-indigo-600 pb-1"
+                          >
+                            Copy & Close
+                          </button>
+                          <button
+                            onClick={() => setEmailDraft(null)}
+                            className="text-[10px] font-black text-indigo-300 hover:text-indigo-600 uppercase tracking-widest border-b border-transparent hover:border-indigo-600 pb-1 transition-all"
+                          >
+                            Close Draft
+                          </button>
+                        </div>
                       </div>
                       <textarea
+                        readOnly
                         className="w-full h-80 bg-white/80 backdrop-blur-sm p-10 rounded-[48px] text-base font-bold text-gray-800 leading-relaxed outline-none border border-white shadow-xl focus:shadow-indigo-100 focus:bg-white transition-all duration-500"
                         defaultValue={emailDraft.content}
                       />
@@ -1563,8 +1618,28 @@ const HRGateway: React.FC = () => {
                     <Search className="w-12 h-12 text-gray-400" />
                   </div>
                   <p className="text-xl font-black text-gray-400 tracking-tight">
-                    No candidates match your current neural filter.
+                    {filterQuery
+                      ? "No candidates match your current neural filter."
+                      : "No candidates in the matrix yet."}
                   </p>
+                  {!filterQuery && processedResumes.length === 0 && resumes.length === 0 && (
+                    <Button
+                      onClick={() => {
+                        document.getElementById("hr-up")?.click();
+                      }}
+                      className="h-14 px-10 text-xs"
+                    >
+                      <Upload className="w-4 h-4 mr-2" /> Upload First Resume
+                    </Button>
+                  )}
+                  {filterQuery && (
+                    <button
+                      onClick={() => setFilterQuery(null)}
+                      className="text-[10px] font-black text-indigo-600 uppercase tracking-widest hover:text-indigo-800 transition-colors"
+                    >
+                      Clear Filters
+                    </button>
+                  )}
                 </div>
               )}
             </div>
