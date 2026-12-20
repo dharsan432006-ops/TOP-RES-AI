@@ -2,6 +2,8 @@
 
 TopRes AI is a React-based neural recruitment workspace for ingesting resumes, comparing candidates with job descriptions, ranking applications, generating interview questions, drafting outreach, and auditing candidate similarity.
 
+🚀 **Try the live demo:** [top-res-ai.vercel.app](https://top-res-ai.vercel.app)
+
 ## Features
 
 - **Recruiter dashboard**: Configure the job description and manage uploaded candidate resumes.
